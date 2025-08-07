@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ابزار تحلیل و برآورد سود (نسخه نهایی)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Vazirmatn', sans-serif; background-color: #f3f4f6; }
+        .card { background-color: white; border-radius: 16px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04); }
+        .tab { cursor: pointer; padding: 10px 16px; border-bottom: 3px solid transparent; transition: all 0.3s; white-space: nowrap; }
+        .tab.active { border-bottom-color: #4f46e5; color: #4f46e5; font-weight: 700; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; animation: fadeIn 0.5s; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .result-item { border-bottom: 1px solid #e5e7eb; padding: 14px 8px; display: flex; justify-content: space-between; align-items: center; }
+        .result-item:last-child { border-bottom: none; }
+        .metric-label { cursor: help; border-bottom: 1px dotted #9ca3af; }
+        .loader { border: 4px solid #f3f3f3; border-top: 4px solid #4f46e5; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; margin: 20px auto; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .form-input { width: 100%; padding: 8px; border: 1px solid #d1d5db; border-radius: 8px; transition: all 0.2s; }
+        .form-input:focus { border-color: #4f46e5; box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.4); outline: none; }
+        tbody tr:hover { background-color: #f9fafb; transition: background-color 0.2s; }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+
+    <div class="card w-full max-w-5xl p-6 md:p-8">
+        
+        <div id="dataLoader">
+            <div id="fileUploadSection">
+                <div class="text-center mb-6"><h1 class="text-2xl md:text-3xl font-bold text-gray-800">۱. بارگذاری داده‌ها</h1><p class="text-gray-500 mt-2">فایل اکسل (xlsx) یا CSV خود را بارگذاری کنید.</p></div>
+                <div class="space-y-4">
+                    <div><label for="fileInput" class="block mb-2 text-sm font-medium text-gray-900">انتخاب فایل:</label><input type="file" id="fileInput" accept=".csv, .xlsx" class="block w-full text-sm text-gray-900 bg-gray-50 rounded-lg border border-gray-300 cursor-pointer focus:outline-none"></div>
+                    <button id="loadDataButton" class="w-full px-8 py-3 bg-green-600 text-white font-bold text-lg rounded-lg hover:bg-green-700 transition-colors duration-200">بارگذاری و نمایش پیش‌نمایش</button>
+                    <div id="loaderError" class="text-red-500 text-center mt-2"></div>
+                </div>
+            </div>
+            <div id="dataPreview" style="display: none;">
+                 <h2 class="text-xl font-bold text-gray-800 mb-4">پیش‌نمایش داده‌ها</h2><p class="text-sm text-gray-600 mb-4">بررسی کنید که سرستون‌ها (خصوصاً `symbol` و `industry`) و داده‌ها درست خوانده شده باشند.</p>
+                 <div id="previewTableContainer" class="overflow-x-auto border rounded-lg"></div>
+                 <button id="continueButton" class="w-full mt-4 px-8 py-3 bg-indigo-600 text-white font-bold text-lg rounded-lg hover:bg-indigo-700 transition-colors duration-200">ادامه و شروع تحلیل</button>
+            </div>
+        </div>
+
+        <div id="mainApp" style="display: none;">
+            <div class="text-center mb-6"><h1 class="text-2xl md:text-3xl font-bold text-gray-800">۲. تحلیل نماد</h1><p class="text-gray-500 mt-2">نماد مورد نظر خود را برای تحلیل کامل و مقایسه صنعتی وارد کنید.</p></div>
+            <div class="flex flex-col sm:flex-row gap-3 mb-6">
+                <input type="text" id="symbolInput" placeholder="جستجو با نام فارسی یا نماد انگلیسی..." class="flex-grow w-full px-4 py-3 text-lg bg-gray-100 border-2 border-transparent rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <button id="searchButton" class="w-full sm:w-auto px-8 py-3 bg-indigo-600 text-white font-bold text-lg rounded-lg hover:bg-indigo-700 transition-colors duration-200">جستجو</button>
+            </div>
+            <div id="results" class="mt-4">
+                 <div class="text-center text-gray-400 p-8"><svg xmlns="http://www.w3.org/2000/svg" class="mx-auto h-12 w-12 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg><p class="mt-2">نتایج جستجو در اینجا نمایش داده می‌شود.</p></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        window.onload = function() {
+            let stockData = [];
+            const METRICS_TO_ANALYZE = { /* Kept for other tabs */ 'ptoe_ttm':{higherIsBetter:false},'ptos':{higherIsBetter:false},'ptob':{higherIsBetter:false},'roe':{higherIsBetter:true},'roa':{higherIsBetter:true},'npmargin':{higherIsBetter:true},'gpmargin':{higherIsBetter:true},'opmargin':{higherIsBetter:true},'npmarginmrq':{higherIsBetter:true},'gpmarginmrq':{higherIsBetter:true},'opmarginmrq':{higherIsBetter:true},'invturnoverday':{higherIsBetter:false},'receivableturnoverday':{higherIsBetter:false},'divyield':{higherIsBetter:true},'liabilitytoequity':{higherIsBetter:false},'icr':{higherIsBetter:true},'currentratio':{higherIsBetter:true},'quickratio':{higherIsBetter:true},'cfotorev':{higherIsBetter:true},'revqtrlygr_yoy':{higherIsBetter:true},'revqtrlygr_qoq':{higherIsBetter:true},'niqtrlygr_yoy':{higherIsBetter:true},'niqtrlygr_qoq':{higherIsBetter:true},'gpqtrlygr_yoy':{higherIsBetter:true},'gpqtrlygr_qoq':{higherIsBetter:true},'capextorev':{higherIsBetter:false},'receivablestoassets':{higherIsBetter:false}};
+            const GROWTH_METRICS = ['revqtrlygr_yoy', 'revqtrlygr_qoq', 'niqtrlygr_yoy', 'niqtrlygr_qoq', 'gpqtrlygr_yoy', 'gpqtrlygr_qoq'];
+            const PERCENT_METRICS = ['roe','roa','npmargin','gpmargin','opmargin','npmarginmrq','gpmarginmrq','opmarginmrq','divyield','revqtrlygr_yoy','revqtrlygr_qoq','niqtrlygr_yoy','niqtrlygr_qoq','gpqtrlygr_yoy','gpqtrlygr_qoq','capextorev','receivablestoassets','dailychange', 'cfotorev'];
+
+            const getById = id => document.getElementById(id);
+            const dataLoaderDiv = getById('dataLoader'), fileUploadSection = getById('fileUploadSection'), dataPreviewDiv = getById('dataPreview'),
+                  previewTableContainer = getById('previewTableContainer'), continueButton = getById('continueButton'), mainAppDiv = getById('mainApp'),
+                  loadDataButton = getById('loadDataButton'), fileInput = getById('fileInput'), loaderError = getById('loaderError'),
+                  symbolInput = getById('symbolInput'), searchButton = getById('searchButton'), resultsDiv = getById('results');
+
+            // --- Helper Functions ---
+            function convertToEN(str) { if (typeof str !== 'string') return str; return str.replace(/[\u06F0-\u06F9]/g, c => c.charCodeAt(0) - 0x06F0).replace(/[\u0660-\u0669]/g, c => c.charCodeAt(0) - 0x0660); }
+            function getElapsedMonths(lastStatementDate) { if (!lastStatementDate || typeof lastStatementDate !== 'string' || lastStatementDate.length < 6) return 0; const monthStr = lastStatementDate.substring(4, 6); const month = parseInt(monthStr, 10); return isNaN(month) ? 0 : month; }
+            function formatNumber(num) { if (typeof num !== 'number' || !isFinite(num)) return 'N/A'; return num.toLocaleString('fa-IR', { maximumFractionDigits: 2 }); }
+            function formatPercent(num) { if (typeof num !== 'number' || !isFinite(num)) return 'N/A'; return (num * 100).toLocaleString('fa-IR', { maximumFractionDigits: 2 }) + ' %'; }
+            
+            function normalizeData(data) { /* ... same as before ... */ return data.map(row => {const newRow = {}; for (const key in row) { const lowerKey = key.trim().toLowerCase(); let value = row[key]; if (typeof value === 'string') { if (value.trim() === '' || value.trim().toLowerCase() === 'n/a' || value.trim() === '-') value = null; } newRow[lowerKey] = value; } return newRow; }); }
+            function precomputeRanks(data) { /* ... same as before ... */ data.forEach(d => { if (d['rev_ttm'] && d['receivableturnoverday'] && d['ta_mrq']) { const avgReceivables = (d['receivableturnoverday'] * d['rev_ttm']) / 365; d['receivablestoassets'] = (avgReceivables / d['ta_mrq']); } else { d['receivablestoassets'] = null; } }); Object.keys(METRICS_TO_ANALYZE).forEach(metric => { const { higherIsBetter } = METRICS_TO_ANALYZE[metric]; const sortedMarket = [...data].filter(d => typeof d[metric] === 'number' && isFinite(d[metric])).sort((a, b) => higherIsBetter ? b[metric] - a[metric] : a[metric] - b[metric]); sortedMarket.forEach((stock, index) => stock[`${metric}_market_rank`] = index + 1); const industries = [...new Set(data.map(d => d['industry']))]; industries.forEach(industry => { if (!industry) return; const industryStocks = data.filter(d => d['industry'] === industry && typeof d[metric] === 'number' && isFinite(d[metric])); const sortedIndustry = [...industryStocks].sort((a, b) => higherIsBetter ? b[metric] - a[metric] : a[metric] - b[metric]); sortedIndustry.forEach((stock, index) => stock[`${metric}_industry_rank`] = index + 1); }); }); return data; }
+            function processData(data) { /* ... same as before ... */ if (!data || data.length === 0) { loaderError.textContent = "فایل خالی است یا داده معتبری ندارد."; return; } let normalizedData = normalizeData(data); const firstRowKeys = Object.keys(normalizedData[0]); if (!firstRowKeys.includes('symbol') || !firstRowKeys.includes('industry')) { loaderError.textContent = 'خطا: فایل باید شامل ستون‌های "Symbol" و "Industry" باشد.'; return; } stockData = precomputeRanks(normalizedData); fileUploadSection.style.display = 'none'; dataPreviewDiv.style.display = 'block'; loaderError.textContent = ''; const previewData = stockData.slice(0, 10); const headers = Object.keys(previewData[0]).slice(0, 12); let tableHTML = '<table class="w-full text-sm text-center text-gray-500"><thead class="text-xs text-gray-700 uppercase bg-gray-50"><tr>'; headers.forEach(h => tableHTML += `<th class="px-3 py-3">${h}</th>`); tableHTML += '</tr></thead><tbody>'; previewData.forEach(row => { tableHTML += '<tr class="border-b">'; headers.forEach(h => tableHTML += `<td class="px-3 py-4">${PERCENT_METRICS.includes(h) ? formatPercent(row[h]) : formatNumber(row[h])}</td>`); tableHTML += '</tr>'; }); tableHTML += '</tbody></table>'; previewTableContainer.innerHTML = tableHTML; }
+            function getAverages(dataset, metrics) { /* ... same as before ... */ const averages = {}; metrics.forEach(metric => { const validData = dataset.map(d => d[metric]).filter(v => typeof v === 'number' && isFinite(v)); averages[metric] = validData.length > 0 ? validData.reduce((acc, val) => acc + val, 0) / validData.length : NaN; }); return averages; }
+            
+            function renderMetricWithFullComparison(label, value, industryAvg, marketAvg, industryRank, marketRank, tooltip, isPercent = false, unit = '') {
+                 const displayValue = isPercent ? formatPercent(value) : `${formatNumber(value)} ${unit}`;
+                 const displayIndustryAvg = isPercent ? formatPercent(industryAvg) : formatNumber(industryAvg);
+                 const displayMarketAvg = isPercent ? formatPercent(marketAvg) : formatNumber(marketAvg);
+                 const highlightClass = !isFinite(value) ? 'text-gray-400' : 'text-gray-800';
+                 return `<div class="result-item"><span class="font-bold text-gray-600 metric-label" title="${tooltip}">${label}:</span><div class="text-left"><span class="text-lg font-semibold ${highlightClass}">${displayValue}</span><div class="text-xs text-gray-500 mt-1"><span>میانگین صنعت: ${displayIndustryAvg}</span> | <span>میانگین بازار: ${displayMarketAvg}</span></div><div class="text-xs text-indigo-600 mt-1"><span>رتبه در صنعت: ${industryRank || 'N/A'}</span> | <span>رتبه در بازار: ${marketRank || 'N/A'}</span></div></div></div>`;
+            }
+            
+            function setupTabs() { /* ... same as before ... */ document.querySelectorAll('.tab').forEach(tab => { tab.addEventListener('click', () => { document.querySelectorAll('.tab').forEach(t => t.classList.remove('active')); tab.classList.add('active'); const target = tab.getAttribute('data-tab'); document.querySelectorAll('.tab-content').forEach(content => { content.classList.remove('active'); if (content.id === target) content.classList.add('active'); }); }); }); }
+            
+            function displayResults(symbol) {
+                resultsDiv.innerHTML = '<div class="loader"></div>';
+                setTimeout(() => {
+                    const sortedByMarketCap = [...stockData].sort((a, b) => (b['marketcap'] || 0) - (a['marketcap'] || 0));
+                    sortedByMarketCap.forEach((s, index) => s.marketCapRank = index + 1);
+                    const cleanSearchTerm = symbol.trim();
+                    const stock = stockData.find(s => (s['symbol'] && s['symbol'].toString().trim().toUpperCase() === cleanSearchTerm.toUpperCase()) || (s['company'] && s['company'].toString().trim().includes(cleanSearchTerm)));
+
+                    if (stock) {
+                        const peers = stockData.filter(s => s['industry'] === stock['industry']);
+                        const allMetrics = Object.keys(METRICS_TO_ANALYZE);
+                        const industryAverages = getAverages(peers, allMetrics);
+                        const marketAverages = getAverages(stockData, allMetrics);
+                        
+                        const industryTableHTML = peers.sort((a,b) => (b.marketcap || 0) - (a.marketcap || 0)).map(p => `
+                            <tr class="border-b ${p['symbol'] === stock['symbol'] ? 'bg-indigo-50 font-bold' : ''}">
+                                <td class="px-2 py-3 font-semibold">${p['symbol']}</td>
+                                <td class="px-2 py-3">${formatNumber(p['ptoe_ttm'])}</td>
+                                <td class="px-2 py-3">${formatNumber(p['ptos'])}</td>
+                                <td class="px-2 py-3">${formatNumber(p['ptob'])}</td>
+                                <td class="px-2 py-3">${formatPercent(p['npmarginmrq'])}</td>
+                                <td class="px-2 py-3">${formatPercent(p['gpmarginmrq'])}</td>
+                                <td class="px-2 py-3">${formatNumber((p['rev_ttm'] || 0) / 10**10)}</td>
+                                <td class="px-2 py-3">${formatPercent(p['revqtrlygr_yoy'])}</td>
+                                <td class="px-2 py-3">${formatNumber(p['receivableturnoverday'])}</td>
+                                <td class="px-2 py-3">${formatNumber(p['invturnoverday'])}</td>
+                                <td class="px-2 py-3">${formatNumber((p['marketcap'] || 0) / 10**10)}</td>
+                            </tr>`).join('');
+                        
+                        const hasGrowthData = GROWTH_METRICS.some(metric => typeof stock[metric] === 'number' && isFinite(stock[metric]));
+                        let growthTabHTML = `<div class="text-center text-gray-500 p-8"><p>داده‌های رشد برای این نماد در دسترس نیست.</p></div>`;
+                        if (hasGrowthData) { /* ... growth tab html generation ... */ growthTabHTML = `${renderMetricWithFullComparison('رشد فروش (سالیانه YoY)',stock['revqtrlygr_yoy'],industryAverages['revqtrlygr_yoy'],marketAverages['revqtrlygr_yoy'],stock['revqtrlygr_yoy_industry_rank'],stock['revqtrlygr_yoy_market_rank'],'رشد فروش آخرین فصل نسبت به فصل مشابه سال قبل', true)} ${renderMetricWithFullComparison('رشد فروش (فصلی QoQ)',stock['revqtrlygr_qoq'],industryAverages['revqtrlygr_qoq'],marketAverages['revqtrlygr_qoq'],stock['revqtrlygr_qoq_industry_rank'],stock['revqtrlygr_qoq_market_rank'],'رشد فروش آخرین فصل نسبت به فصل قبل', true)} <hr class="my-4"> ${renderMetricWithFullComparison('رشد سود خالص (سالیانه YoY)',stock['niqtrlygr_yoy'],industryAverages['niqtrlygr_yoy'],marketAverages['niqtrlygr_yoy'],stock['niqtrlygr_yoy_industry_rank'],stock['niqtrlygr_yoy_market_rank'],'رشد سود خالص آخرین فصل نسبت به فصل مشابه سال قبل', true)} ${renderMetricWithFullComparison('رشد سود خالص (فصلی QoQ)',stock['niqtrlygr_qoq'],industryAverages['niqtrlygr_qoq'],marketAverages['niqtrlygr_qoq'],stock['niqtrlygr_qoq_industry_rank'],stock['niqtrlygr_qoq_market_rank'],'رشد سود خالص آخرین فصل نسبت به فصل قبل', true)} <hr class="my-4"> ${renderMetricWithFullComparison('رشد سود ناخالص (سالیانه YoY)',stock['gpqtrlygr_yoy'],industryAverages['gpqtrlygr_yoy'],marketAverages['gpqtrlygr_yoy'],stock['gpqtrlygr_yoy_industry_rank'],stock['gpqtrlygr_yoy_market_rank'],'رشد سود ناخالص آخرین فصل نسبت به فصل مشابه سال قبل', true)} ${renderMetricWithFullComparison('رشد سود ناخالص (فصلی QoQ)',stock['gpqtrlygr_qoq'],industryAverages['gpqtrlygr_qoq'],marketAverages['gpqtrlygr_qoq'],stock['gpqtrlygr_qoq_industry_rank'],stock['gpqtrlygr_qoq_market_rank'],'رشد سود ناخالص آخرین فصل نسبت به فصل قبل', true)}` }
+
+                        const initialElapsedMonths = getElapsedMonths(String(stock['laststatementdate']));
+
+                        resultsDiv.innerHTML = `
+                            <h2 class="text-xl font-bold text-gray-800 mb-2">تحلیل نماد: ${stock['company'] || stock['symbol']} (${stock['symbol']})</h2><p class="text-gray-500 mb-4">صنعت: ${stock['industry'] || 'نامشخص'}</p>
+                            <div class="flex border-b border-gray-200 mb-4 overflow-x-auto">
+                                <div class="tab active" data-tab="tab-summary">خلاصه وضعیت</div><div class="tab" data-tab="tab-industry">تحلیل صنعت</div><div class="tab" data-tab="tab-valuation">ارزش‌گذاری</div><div class="tab" data-tab="tab-health">سلامت مالی</div><div class="tab" data-tab="tab-performance">عملکرد و کارایی</div><div class="tab" data-tab="tab-quarterly">مقایسه فصلی و سالیانه</div><div class="tab" data-tab="tab-growth">رشد و توسعه</div><div class="tab" data-tab="tab-forecast">برآورد سودسازی</div>
+                            </div>
+                            <div id="tab-summary" class="tab-content active">
+                                <div class="result-item"><span>قیمت پایانی:</span><span class="text-lg font-bold text-green-600">${formatNumber(stock['price'])} ریال</span></div>
+                                <div class="result-item"><span>ارزش بازار:</span><span class="text-lg font-bold">${formatNumber(stock['marketcap'] / 10**10)} میلیارد تومان</span></div>
+                                <div class="result-item"><span>رتبه ارزش بازار:</span><span class="text-lg font-bold text-indigo-600">${stock.marketCapRank || 'N/A'}</span></div>
+                                <div class="result-item"><span>تغییر روزانه:</span><span class="text-lg font-bold ${stock['dailychange'] >= 0 ? 'text-green-600' : 'text-red-600'}">${formatPercent(stock['dailychange'])}</span></div>
+                                <div class="result-item"><span>سال مالی:</span><span class="text-lg font-semibold text-gray-700">${stock['fiscalyear'] || 'N/A'}</span></div>
+                                <div class="result-item"><span>آخرین گزارش:</span><span class="text-lg font-semibold text-gray-700">${stock['laststatementdate'] || 'N/A'}</span></div>
+                            </div>
+                            <div id="tab-industry" class="tab-content"><h3 class="font-bold text-lg mb-2">مقایسه با شرکت‌های هم‌گروه</h3><div class="overflow-x-auto"><table class="w-full text-sm text-center text-gray-500"><thead class="text-xs text-gray-700 uppercase bg-gray-50"><tr><th class="px-2 py-3">نماد</th><th class="px-2 py-3">P/E</th><th class="px-2 py-3">P/S</th><th class="px-2 py-3">P/B</th><th class="px-2 py-3">حاشیه سود خالص (فصلی)</th><th class="px-2 py-3">حاشیه سود ناخالص (فصلی)</th><th class="px-2 py-3">فروش TTM (همت)</th><th class="px-2 py-3">رشد فروش(Yoy)</th><th class="px-2 py-3">دوره وصول</th><th class="px-2 py-3">دوره گردش</th><th class="px-2 py-3">ارزش بازار (همت)</th></tr></thead><tbody>${industryTableHTML}</tbody></table></div></div>
+                            <div id="tab-valuation" class="tab-content">${renderMetricWithFullComparison('P/E', stock['ptoe_ttm'], industryAverages['ptoe_ttm'], marketAverages['ptoe_ttm'], stock['ptoe_ttm_industry_rank'], stock['ptoe_ttm_market_rank'], 'نسبت قیمت به سود هر سهم')} ${renderMetricWithFullComparison('P/S', stock['ptos'], industryAverages['ptos'], marketAverages['ptos'], stock['ptos_industry_rank'], stock['ptos_market_rank'], 'نسبت قیمت به فروش هر سهم')} ${renderMetricWithFullComparison('P/B', stock['ptob'], industryAverages['ptob'], marketAverages['ptob'], stock['ptob_industry_rank'], stock['ptob_market_rank'], 'نسبت قیمت به ارزش دفتری')} ${renderMetricWithFullComparison('بازده سود نقدی', stock['divyield'], industryAverages['divyield'], marketAverages['divyield'], stock['divyield_industry_rank'], stock['divyield_market_rank'], 'درصد سود تقسیمی به قیمت سهم', true)}</div>
+                            <div id="tab-health" class="tab-content">${renderMetricWithFullComparison('بدهی به حقوق صاحبان سهام', stock['liabilitytoequity'], industryAverages['liabilitytoequity'], marketAverages['liabilitytoequity'], stock['liabilitytoequity_industry_rank'], stock['liabilitytoequity_market_rank'], 'میزان بدهی شرکت در مقایسه با سرمایه سهامداران')} ${renderMetricWithFullComparison('نسبت پوشش بهره (ICR)', stock['icr'], industryAverages['icr'], marketAverages['icr'], stock['icr_industry_rank'], stock['icr_market_rank'], 'توانایی شرکت در پرداخت هزینه‌های بهره بدهی‌ها')} <hr class="my-4"> ${renderMetricWithFullComparison('نسبت جاری', stock['currentratio'], industryAverages['currentratio'], marketAverages['currentratio'], stock['currentratio_industry_rank'], stock['currentratio_market_rank'], 'توانایی شرکت در بازپرداخت بدهی‌های کوتاه‌مدت')} ${renderMetricWithFullComparison('نسبت آنی', stock['quickratio'], industryAverages['quickratio'], marketAverages['quickratio'], stock['quickratio_industry_rank'], stock['quickratio_market_rank'], 'توانایی بازپرداخت بدهی‌های کوتاه‌مدت بدون اتکا به موجودی کالا')}</div>
+                            <div id="tab-performance" class="tab-content">${renderMetricWithFullComparison('بازده حقوق صاحبان سهام (ROE)', stock['roe'], industryAverages['roe'], marketAverages['roe'], stock['roe_industry_rank'], stock['roe_market_rank'], 'سودآوری به ازای سرمایه سهامداران', true)} ${renderMetricWithFullComparison('بازده دارایی‌ها (ROA)', stock['roa'], industryAverages['roa'], marketAverages['roa'], stock['roa_industry_rank'], stock['roa_market_rank'], 'کارایی شرکت در استفاده از دارایی‌ها برای ایجاد سود', true)} ${renderMetricWithFullComparison('جریان نقد عملیاتی به فروش', stock['cfotorev'], industryAverages['cfotorev'], marketAverages['cfotorev'], stock['cfotorev_industry_rank'], stock['cfotorev_market_rank'], 'توانایی شرکت در تبدیل فروش به وجه نقد', true)} <hr class="my-4"> ${renderMetricWithFullComparison('دوره گردش کالا (TTM)', stock['invturnoverday'], industryAverages['invturnoverday'], marketAverages['invturnoverday'], stock['invturnoverday_industry_rank'], stock['invturnoverday_market_rank'], 'تعداد روز برای فروش موجودی کالا', false, 'روز')} ${renderMetricWithFullComparison('دوره وصول مطالبات (TTM)', stock['receivableturnoverday'], industryAverages['receivableturnoverday'], marketAverages['receivableturnoverday'], stock['receivableturnoverday_industry_rank'], stock['receivableturnoverday_market_rank'], 'تعداد روز برای دریافت پول فروش نسیه', false, 'روز')}</div>
+                            <div id="tab-quarterly" class="tab-content"><h3 class="font-bold text-lg mb-2">مقایسه حاشیه سود</h3> ${renderMetricWithFullComparison('حاشیه سود خالص (فصلی)', stock['npmarginmrq'], industryAverages['npmarginmrq'], marketAverages['npmarginmrq'], stock['npmarginmrq_industry_rank'], stock['npmarginmrq_market_rank'], 'درصد سود خالص از فروش در آخرین فصل', true)} ${renderMetricWithFullComparison('حاشیه سود خالص (سالیانه)', stock['npmargin'], industryAverages['npmargin'], marketAverages['npmargin'], stock['npmargin_industry_rank'], stock['npmargin_market_rank'], 'درصد سود خالص از فروش در 12 ماه گذشته', true)} <hr class="my-4"> ${renderMetricWithFullComparison('حاشیه سود ناخالص (فصلی)', stock['gpmarginmrq'], industryAverages['gpmarginmrq'], marketAverages['gpmarginmrq'], stock['gpmarginmrq_industry_rank'], stock['gpmarginmrq_market_rank'], 'درصد سود ناخالص از فروش در آخرین فصل', true)} ${renderMetricWithFullComparison('حاشیه سود ناخالص (سالیانه)', stock['gpmargin'], industryAverages['gpmargin'], marketAverages['gpmargin'], stock['gpmargin_industry_rank'], stock['gpmargin_market_rank'], 'درصد سود ناخالص از فروش در 12 ماه گذشته', true)} <hr class="my-4"> ${renderMetricWithFullComparison('حاشیه سود عملیاتی (فصلی)', stock['opmarginmrq'], industryAverages['opmarginmrq'], marketAverages['opmarginmrq'], stock['opmarginmrq_industry_rank'], stock['opmarginmrq_market_rank'], 'درصد سود عملیاتی از فروش در آخرین فصل', true)} ${renderMetricWithFullComparison('حاشیه سود عملیاتی (سالیانه)', stock['opmargin'], industryAverages['opmargin'], marketAverages['opmargin'], stock['opmargin_industry_rank'], stock['opmargin_market_rank'], 'درصد سود عملیاتی از فروش در 12 ماه گذشته', true)}</div>
+                            <div id="tab-growth" class="tab-content">${growthTabHTML}</div>
+                            <div id="tab-forecast" class="tab-content">
+                               <h3 class="font-bold text-lg mb-2">مدل‌سازی پیشرفته سودآوری سال مالی جاری</h3>
+                               <div class="p-4 border rounded-lg bg-gray-50 space-y-4">
+                                   <h4 class="font-semibold pt-2">متغیرهای ورودی (تمامی موارد قابل ویرایش است):</h4>
+                                   <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                       <div><label class="text-sm font-medium">فروش ثبت شده YTD (میلیارد تومان)</label><input type="text" inputmode="decimal" id="forecast-sales-ytd" class="form-input mt-1" value="${formatNumber((stock['rev_fy'] || 0) / 10**10)}"></div>
+                                       <div><label class="text-sm font-medium">ماه‌های سپری شده از سال مالی</label><input type="text" inputmode="decimal" id="forecast-elapsed-months" class="form-input mt-1" value="${initialElapsedMonths}"></div>
+                                   </div>
+                                   <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                       <div><label class="text-sm font-medium">رشد ماهانه آتی (نسبت به میانگین) %</label><input type="text" inputmode="decimal" id="forecast-growth-rate" class="form-input mt-1" value="0"></div>
+                                       <div><label class="text-sm font-medium">سایر درآمدها (میلیارد تومان)</label><input type="text" inputmode="decimal" id="forecast-other-rev" class="form-input mt-1" value="0"></div>
+                                       <div><label class="text-sm font-medium">حاشیه سود تحلیل‌گر (%)</label><input type="text" inputmode="decimal" id="forecast-manual-margin" class="form-input mt-1" value="${formatNumber((stock['npmarginmrq'] || 0) * 100)}"></div>
+                                   </div>
+                               </div>
+                               <button id="calculate-forecast-btn" class="w-full mt-4 px-6 py-2 bg-indigo-600 text-white font-bold rounded-lg hover:bg-indigo-700 transition-colors duration-200">تحلیل و برآورد کن</button>
+                               <div id="forecast-results" class="mt-4"></div>
+                            </div>
+                        `;
+                        setupTabs();
+                        
+                        getById('calculate-forecast-btn').addEventListener('click', () => {
+                            const salesYTD = parseFloat(convertToEN(getById('forecast-sales-ytd').value)) * 10**10 || 0;
+                            const elapsedMonths = parseFloat(convertToEN(getById('forecast-elapsed-months').value)) || 0;
+                            const growthRate = parseFloat(convertToEN(getById('forecast-growth-rate').value)) || 0;
+                            const otherRev = parseFloat(convertToEN(getById('forecast-other-rev').value)) * 10**10 || 0;
+                            const manualMarginPercent = parseFloat(convertToEN(getById('forecast-manual-margin').value)) || 0;
+                            const manualMargin = manualMarginPercent / 100;
+
+                            const remainingMonths = Math.max(0, 12 - elapsedMonths);
+                            const averageMonthlySales = elapsedMonths > 0 ? salesYTD / elapsedMonths : 0;
+                            
+                            const futureMonthlySales = averageMonthlySales * (1 + growthRate / 100);
+                            const totalFutureSales = futureMonthlySales * remainingMonths;
+                            const projectedTotalSales = salesYTD + totalFutureSales;
+
+                            const gpMargin = (stock['gpmarginmrq'] || 0);
+                            const npMargin = (stock['npmarginmrq'] || 0);
+
+                            const projectedGP = projectedTotalSales * gpMargin;
+                            const projectedNI = projectedTotalSales * npMargin;
+                            
+                            const projectedManualProfit = (projectedTotalSales * manualMargin) + otherRev;
+                            
+                            const resultsHTML = `
+                                <h4 class="font-bold text-md mb-2">نتایج برآورد:</h4>
+                                <div class="space-y-2">
+                                    <div class="result-item"><span>کل فروش برآوردی سال:</span><span class="font-bold text-indigo-600">${formatNumber(projectedTotalSales / 10**10)} میلیارد تومان</span></div>
+                                    <hr>
+                                    <div class="result-item"><span>سود ناخالص برآوردی (با حاشیه سود فصلی ${formatPercent(gpMargin)}):</span><span class="font-bold text-indigo-600">${formatNumber(projectedGP / 10**10)} میلیارد تومان</span></div>
+                                    <div class="result-item"><span>سود خالص برآوردی (با حاشیه سود فصلی ${formatPercent(npMargin)}):</span><span class="font-bold text-indigo-600">${formatNumber(projectedNI / 10**10)} میلیارد تومان</span></div>
+                                    <div class="result-item"><span>سود برآوردی (با حاشیه سود تحلیل‌گر ${manualMarginPercent}% و سایر درآمدها):</span><span class="font-bold text-purple-600">${formatNumber(projectedManualProfit / 10**10)} میلیارد تومان</span></div>
+                                </div>`;
+                            getById('forecast-results').innerHTML = resultsHTML;
+                        });
+                        
+                    } else {
+                        resultsDiv.innerHTML = `<div class="text-center text-red-500 p-8 bg-red-50 rounded-lg"><p class="font-bold">نماد "${symbol}" یافت نشد.</p></div>`;
+                    }
+                }, 250);
+            }
+
+            // --- Event Listeners ---
+            continueButton.addEventListener('click', () => { dataLoaderDiv.style.display = 'none'; mainAppDiv.style.display = 'block'; });
+            loadDataButton.addEventListener('click', () => {
+                const file = fileInput.files[0];
+                if (!file) { loaderError.textContent = 'لطفاً یک فایل را انتخاب کنید.'; return; }
+                loaderError.textContent = '';
+                const fileExtension = file.name.split('.').pop().toLowerCase();
+                if (fileExtension === 'xlsx') {
+                    const reader = new FileReader();
+                    reader.readAsArrayBuffer(file);
+                    reader.onload = (e) => { try { const data = new Uint8Array(e.target.result); const workbook = XLSX.read(data, { type: 'array' }); const jsonData = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]); processData(jsonData); } catch (error) { loaderError.textContent = `خطا در پردازش فایل XLSX: ${error.message}`; } };
+                    reader.onerror = () => loaderError.textContent = 'خطا در خواندن فایل.';
+                } else if (fileExtension === 'csv') {
+                    Papa.parse(file, { header: true, dynamicTyping: true, skipEmptyLines: true, complete: (results) => { if (results.data) processData(results.data); else loaderError.textContent = `خطا در پردازش CSV: ${results.errors.map(e => e.message).join(', ')}`; }, error: (err) => { loaderError.textContent = `خطا در خواندن فایل CSV: ${err.message}`; } });
+                } else { loaderError.textContent = 'فرمت فایل پشتیبانی نمی‌شود. لطفاً فایل xlsx یا csv انتخاب کنید.'; }
+            });
+            searchButton.addEventListener('click', () => { const symbol = symbolInput.value; if (symbol) displayResults(symbol); });
+            symbolInput.addEventListener('keyup', (event) => { if (event.key === 'Enter') { const symbol = symbolInput.value; if (symbol) displayResults(symbol); } });
+        };
+    </script>
+</body>
+</html>
